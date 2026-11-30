@@ -234,6 +234,7 @@ test_that("an interrupt while a path is being opened leaves no connection held",
   skip_on_os("windows")
   # In a process of its own, with the interrupt sent from inside the step that holds the
   # connection: the one place where the package held it and the reader did not yet own it.
+  # The loop is a place R checks for an interrupt; Sys.sleep() takes one suspended or not.
   out <- rscript(c(
     "path <- tempfile(fileext = '.csv')",
     "writeLines(c('a', '1'), path)",
@@ -243,7 +244,7 @@ test_that("an interrupt while a path is being opened leaves no connection held",
     "assign('hold_connection', function(con) {",
     "  held <- hold(con)",
     "  tools::pskill(Sys.getpid(), tools::SIGINT)",
-    "  for (at in seq_len(1e5)) NULL  # a place R checks for one; Sys.sleep() takes it suspended or not",
+    "  for (at in seq_len(1e5)) NULL",
     "  held",
     "}, envir = ns)",
     "before <- nrow(showConnections(all = TRUE))",
