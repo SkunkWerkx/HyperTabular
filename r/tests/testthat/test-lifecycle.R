@@ -206,6 +206,58 @@ rscript <- function(code) {
                            stdout = TRUE, stderr = TRUE))
 }
 
+test_that("a reader dropped part-way is closed without a warning", {
+  skip_on_cran()
+  # In a process of its own: R reports a connection its collector closed as a warning at top
+  # level, whenever the collector next ran, which no handler in a test can be sure to see.
+  out <- rscript(c(
+    "path <- tempfile(fileext = '.csv')",
+    "writeLines(c('a', as.character(1:50000)), path)",
+    "before <- nrow(showConnections(all = TRUE))",
+    "drop_one <- function() {",
+    "  reader <- hypertabular::delimited_reader(path, plan = list(hypertabular::col_i32('a')),",
+    "                                           batch_rows = 16)",
+    "  hypertabular::read_batch(reader)",
+    "  stopifnot(identical(nrow(showConnections(all = TRUE)), before + 1L))",
+    "  NULL",
+    "}",
+    "invisible(drop_one())",
+    "invisible(gc())",
+    "invisible(gc())",
+    "cat('left open:', nrow(showConnections(all = TRUE)) - before, '\n')"
+  ))
+  expect_identical(out, "left open: 0 ")
+})
+
+test_that("an interrupt while a path is being opened leaves no connection held", {
+  skip_on_cran()
+  skip_on_os("windows")
+  # In a process of its own, with the interrupt sent from inside the step that holds the
+  # connection: the one place where the package held it and the reader did not yet own it.
+  # The loop is a place R checks for an interrupt; Sys.sleep() takes one suspended or not.
+  out <- rscript(c(
+    "path <- tempfile(fileext = '.csv')",
+    "writeLines(c('a', '1'), path)",
+    "ns <- asNamespace('hypertabular')",
+    "hold <- ns$hold_connection",
+    "unlockBinding('hold_connection', ns)",
+    "assign('hold_connection', function(con) {",
+    "  held <- hold(con)",
+    "  tools::pskill(Sys.getpid(), tools::SIGINT)",
+    "  for (at in seq_len(1e5)) NULL",
+    "  held",
+    "}, envir = ns)",
+    "before <- nrow(showConnections(all = TRUE))",
+    "got <- tryCatch({",
+    "  hypertabular::delimited_reader(path, plan = list(hypertabular::col_i32('a')))",
+    "  'opened'",
+    "}, interrupt = function(e) 'interrupted')",
+    "cat(got, 'left open:', nrow(showConnections(all = TRUE)) - before,",
+    "    'held:', length(ls(ns$opened_paths)), '\n')"
+  ))
+  expect_identical(out, "interrupted left open: 0 held: 0 ")
+})
+
 test_that("both packages load in either order, in fresh processes", {
   skip_on_cran()
   check <- c(

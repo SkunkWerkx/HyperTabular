@@ -261,8 +261,15 @@ delimited_reader <- function(source, dialect = delimited_dialect(), plan = NULL,
       reader$own <- TRUE
     }
   } else if (!is.raw(source)) {
-    reader$con <- file(source, "rb")
-    reader$own <- TRUE
+    # Made, held and owned as one step no interrupt lands inside: a connection the package
+    # holds and no reader owns would never be closed. Making one unopened waits for nothing;
+    # opening it can (a FIFO waits for its writer), so that stays open to an interrupt, and
+    # the reader, which owns it by then, closes it on the way out.
+    suspendInterrupts({
+      reader$con <- hold_connection(file(source))
+      reader$own <- TRUE
+    })
+    open(reader$con, "rb")
   }
   reader$whole <- !is.null(reader$con) && whole_reads(reader$con)
   reader$ptr <- .Call(C_delimited_new, packed_options(dialect),
