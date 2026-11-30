@@ -576,11 +576,13 @@ module HyperTabular
     def fetch(bytes)
       answered = false
       while_blocked do
-        chunk = (@partial ? @io.readpartial(bytes) : @io.read(bytes)) || EMPTY
-        unless chunk.is_a?(String)
+        chunk = @partial ? @io.readpartial(bytes) : @io.read(bytes)
+        # nil is the IO's end; false is not, and is no String either.
+        unless chunk.nil? || chunk.is_a?(String)
           raise TypeError, "the IO's #{@partial ? 'readpartial' : 'read'} must return a String; got #{chunk.class}"
         end
 
+        chunk ||= EMPTY
         @incoming = chunk
         @room = [chunk.bytesize * 2, ROOM_FLOOR].max
         answered = true

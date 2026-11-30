@@ -229,6 +229,34 @@ test_that("a reader dropped part-way is closed without a warning", {
   expect_identical(out, "left open: 0 ")
 })
 
+test_that("an interrupt while a path is being opened leaves no connection held", {
+  skip_on_cran()
+  skip_on_os("windows")
+  # In a process of its own, with the interrupt sent from inside the step that holds the
+  # connection: the one place where the package held it and the reader did not yet own it.
+  out <- rscript(c(
+    "path <- tempfile(fileext = '.csv')",
+    "writeLines(c('a', '1'), path)",
+    "ns <- asNamespace('hypertabular')",
+    "hold <- ns$hold_connection",
+    "unlockBinding('hold_connection', ns)",
+    "assign('hold_connection', function(con) {",
+    "  held <- hold(con)",
+    "  tools::pskill(Sys.getpid(), tools::SIGINT)",
+    "  for (at in seq_len(1e5)) NULL  # a place R checks for one; Sys.sleep() takes it suspended or not",
+    "  held",
+    "}, envir = ns)",
+    "before <- nrow(showConnections(all = TRUE))",
+    "got <- tryCatch({",
+    "  hypertabular::delimited_reader(path, plan = list(hypertabular::col_i32('a')))",
+    "  'opened'",
+    "}, interrupt = function(e) 'interrupted')",
+    "cat(got, 'left open:', nrow(showConnections(all = TRUE)) - before,",
+    "    'held:', length(ls(ns$opened_paths)), '\n')"
+  ))
+  expect_identical(out, "interrupted left open: 0 held: 0 ")
+})
+
 test_that("both packages load in either order, in fresh processes", {
   skip_on_cran()
   check <- c(

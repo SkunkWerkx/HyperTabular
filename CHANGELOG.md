@@ -35,7 +35,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **C# — a reader over the caller's memory that is never disposed lets go of it.** A
   `DelimitedReader` or `Workbook` over a `ReadOnlyMemory<byte>` pinned the array until
   `Dispose`, so one dropped without it pinned the array for the life of the process. The pin is
-  now given up when the reader is collected. *(C#)*
+  now given up when the reader is collected, and never under a call that is still reading
+  through it: a batch used for the last time can be collected while its own method runs, so
+  each one that reads the caller's memory holds the batch to its end. A span a batch hands out
+  holds nothing, and is good while the batch or its reader can still be reached. *(C#)*
 - **C# — a batch whose reader is disposed says so.** Its cells, rows and `Faults()` throw
   `ObjectDisposedException` naming the reader, in place of an `ArgumentOutOfRangeException`
   about row 0. And `Workbook.Sheet(index)` names the index as it was asked for: `-1`, not
@@ -71,7 +74,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   never collected dead readers: 1,200 of them held 350 MB, about 299 KiB each, with no
   collection run. They are now counted, and 20,000 hold a level 123 MB. *(Ruby)*
 - **Ruby — an IO whose `read` returns something that isn't a String raises `TypeError`,** for a
-  reader and a workbook, in place of an internal `NoMethodError`. *(Ruby)*
+  reader and a workbook, in place of an internal `NoMethodError`. Only `nil` is the IO's end:
+  `false` is a `TypeError` too. *(Ruby)*
 - **TypeScript — the WebAssembly fallback opens a relative path.** `DelimitedReader.open`,
   `suggest` and `Workbook.open` answered an `io` error for every relative path under the
   fallback on macOS and Linux, because the module's libc knows only the root it was preopened
@@ -80,7 +84,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **TypeScript — an answer is defined, never assigned.** A setter on `Object.prototype` under
   `failure`, `column`, `first`, `second` or an array index ran while an answer was built, and one
   that threw made a data call throw. Every object and array is now built of defined properties,
-  so no such setter runs, and a read no longer builds an array of door names. Under the
+  so no such setter runs, and a read no longer builds an array of door names. An array's
+  elements are each defined under their index with nothing of the page's called, so a replaced
+  `Array.of` changes no cell; a whole column costs more for it than in 1.1.0, about 12% for
+  8,192 cells (`column()` 1.03 to 1.15 ms) and 4% for a hundred (12.7 to 13.2 µs; Node 26.13,
+  Apple M6, 2026-11-20). Under the
   WebAssembly fallback a `Uint8Array` argument took a reference the runtime released into a
   list by assignment, and a read and every array were made by a call out of the module, whose
   arguments the runtime assigns into an array: a throwing setter under `'0'` made `read()`
@@ -111,7 +119,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **R — a reader dropped part-way is closed without a warning.** A reader over a path that was
   never read to its end left its connection to R's collector, which closes it with "closing
   unused connection". The package now holds the connections it opened until the reader's own
-  finalizer closes them. *(R)*
+  finalizer closes them, and holds one only for a reader that owns it: the two are set with
+  interrupts suspended, so an interrupt while a path is being opened leaves nothing open. *(R)*
 - **Go — workbooks on separate goroutines share nothing.** Every growth of a workbook's buffers
   wrote a package-level counter kept for the tests, so two goroutines each reading a workbook of
   their own were a data race, and a consumer's `go test -race` failed. The counter now counts only

@@ -236,9 +236,9 @@ test('no answer is assigned through a setter on Object.prototype', () => {
   }
 })
 
-// An array is made by `Array.of`, which defines its elements, up to what one call takes, and an
-// element at a time past that or where `Array.of` is no longer the engine's.
-test('a whole column is whole past one call of Array.of, and without it', () => {
+// An array's elements are each defined under their index, and nothing of the page's is called to
+// make it: whatever `Array.of` has been replaced with, a column reads as the batch holds it.
+test('a whole column is as the batch holds it, whatever Array.of has become', () => {
   const ROWS = 9000
   let text = 'n\n'
   for (let row = 0; row < ROWS; row++) text += `${row}\n`
@@ -259,6 +259,11 @@ test('a whole column is whole past one call of Array.of, and without it', () => 
     () => {
       throw new Error('of')
     },
+    // As long as what was asked for, so its length says nothing: of holes, reversed, and of
+    // other values.
+    (...items: unknown[]) => new Array(items.length),
+    (...items: unknown[]) => items.reverse(),
+    (...items: unknown[]) => items.map(() => 'wrong'),
   ]) {
     let made: unknown
     try {

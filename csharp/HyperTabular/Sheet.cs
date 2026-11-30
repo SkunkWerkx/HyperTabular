@@ -81,6 +81,8 @@ public sealed unsafe class Sheet : IBatchSource
 		fixed (byte* part = info.Part)
 			code = Native.hypertabular_workbook_sheet_with(
 				Columns.Address(_state), book.Container, book.Length, part, (nuint)info.Part.Length, info.Index, &raw, &filled);
+		// The container is behind a pointer, which keeps neither the workbook nor its pin alive.
+		GC.KeepAlive(book);
 		Workbook.Settle((code, filled));
 		if (options.HasHeader)
 			_header = ReadHeader();

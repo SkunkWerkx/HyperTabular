@@ -403,6 +403,8 @@ public sealed unsafe class Workbook : IDisposable
 			Native.RawOpened opened;
 			var buffers = scratch.Buffers(null);
 			var code = Native.hypertabular_workbook_open(Columns.Address(_state), _container, _length, &buffers, &opened);
+			// The container is behind a pointer, which keeps neither the workbook nor its pin alive.
+			GC.KeepAlive(this);
 			switch (code)
 			{
 				case Native.Ok:
@@ -621,6 +623,8 @@ public sealed unsafe class Workbook : IDisposable
 						Columns.Address(columns!.Specs), Columns.Address(columns.Buffers), (nuint)columns.Plan.Length,
 						(nuint)columns.BatchRows, &with, &filled),
 				};
+				// The container is behind a pointer, which keeps neither the workbook nor its pin alive.
+				GC.KeepAlive(book);
 				switch (code)
 				{
 					case Native.ErrWindow:

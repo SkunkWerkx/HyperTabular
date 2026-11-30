@@ -524,7 +524,11 @@ public sealed unsafe class Batch
 	{
 		var values = _columns.Values[column];
 		if (typeof(T) == typeof(string))
-			return (T)(object)Encoding.UTF8.GetString(Bytes(Read<Native.RawSpan>(values, row)));
+		{
+			var text = Encoding.UTF8.GetString(Bytes(Read<Native.RawSpan>(values, row)));
+			GC.KeepAlive(this);
+			return (T)(object)text;
+		}
 		if (typeof(T) == typeof(decimal))
 		{
 			var exact = Read<RawDecimal>(values, row).ToDecimal();
@@ -562,7 +566,13 @@ public sealed unsafe class Batch
 	static Verdict<T> As<TValue, T>(TValue value) where T : struct =>
 		new(new Success<T>(Unsafe.As<TValue, T>(ref value)));
 
-	/// <summary>The bytes a span names: the arena's when the span is flagged, the base's when not.</summary>
+	/// <summary>
+	/// The bytes a span names: the arena's when the span is flagged, the base's when not. The base's
+	/// are behind a pointer, which keeps nothing alive: whatever reads them here ends with
+	/// <see cref="GC.KeepAlive"/> of the batch, since a batch the caller has used for the last time
+	/// can be collected while its own method still runs, and with it the reader and the pin on the
+	/// caller's memory.
+	/// </summary>
 	ReadOnlySpan<byte> Bytes(Native.RawSpan span) =>
 		span.Flagged
 			? _arena.AsSpan((int)span.Offset, span.Length)
@@ -572,7 +582,8 @@ public sealed unsafe class Batch
 	/// The cell of a <see cref="Door.Text"/> column: its bytes, untrimmed — quotes resolved
 	/// for delimited text, and a typed workbook cell said the canonical way (<c>42</c>,
 	/// <c>true</c>, <c>2024-01-31T10:30:00</c>, <c>PT1H30M</c>). <see langword="false"/> for a
-	/// cell with no bytes at all, which is the one way text fails.
+	/// cell with no bytes at all, which is the one way text fails. The span keeps nothing alive:
+	/// it is good until the next read, and only while the batch or its reader can still be reached.
 	/// </summary>
 	/// <exception cref="InvalidOperationException">
 	/// The column is not read through <see cref="Door.Text"/>, or declares constraints, whose cells
@@ -595,8 +606,12 @@ public sealed unsafe class Batch
 	}
 
 	/// <summary>The cell of a <see cref="Door.Text"/> column as a string, or <see langword="null"/> for an empty cell.</summary>
-	public string? GetString(int column, int row) =>
-		TryGetText(column, row, out var utf8) ? Encoding.UTF8.GetString(utf8) : null;
+	public string? GetString(int column, int row)
+	{
+		var text = TryGetText(column, row, out var utf8) ? Encoding.UTF8.GetString(utf8) : null;
+		GC.KeepAlive(this);
+		return text;
+	}
 
 	/// <summary>
 	/// The cell of a <see cref="Door.Text"/> column as UTF-16, without making a string: its
@@ -627,6 +642,7 @@ public sealed unsafe class Batch
 		var chars = _chars.AsSpan(_charsUsed, written);
 		_charsUsed += written;
 		_charsDecoded += written;
+		GC.KeepAlive(this);
 		return chars;
 	}
 
@@ -646,7 +662,9 @@ public sealed unsafe class Batch
 		charsWritten = 0;
 		if (!TryGetText(column, row, out var utf8))
 			return true;
-		if (Utf8.ToUtf16(utf8, destination, out _, out var written, replaceInvalidSequences: true) != System.Buffers.OperationStatus.Done)
+		var status = Utf8.ToUtf16(utf8, destination, out _, out var written, replaceInvalidSequences: true);
+		GC.KeepAlive(this);
+		if (status != System.Buffers.OperationStatus.Done)
 			return false;
 		charsWritten = written;
 		return true;
@@ -658,7 +676,8 @@ public sealed unsafe class Batch
 	/// show for a value that did not cast. For a workbook this is a text cell's own text, and
 	/// what a typed cell was said as when it failed its door (or went through the text door);
 	/// a typed cell that cast has none, and neither has an empty cell. Valid until the next
-	/// call to <see cref="Raw"/>, or the next read.
+	/// call to <see cref="Raw"/>, or the next read, and only while the batch or its reader can
+	/// still be reached: the span keeps nothing alive.
 	/// </summary>
 	public ReadOnlySpan<byte> Raw(int column, int row)
 	{
@@ -677,6 +696,7 @@ public sealed unsafe class Batch
 		fixed (byte* target = _scratch)
 		{
 			var written = Native.hypertabular_delimited_unescape(source, (nuint)quoted.Length, target, (nuint)_scratch.Length);
+			GC.KeepAlive(this);
 			return _scratch.AsSpan(0, (int)written);
 		}
 	}

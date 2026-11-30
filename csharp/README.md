@@ -355,7 +355,10 @@ rows, not once per cell.
 - **Memory is read in place, pinned.** A reader or a workbook over a `ReadOnlyMemory<byte>` pins
   it and copies nothing, so the caller's array stays where it is, and alive, while the reader is
   open. `Dispose` gives the pin up at once. A reader or workbook dropped without it gives the pin up
-  when the collector finds it, which it doesn't while one of its batches or sheets is still held.
+  when the collector finds it, which it doesn't while one of its batches or sheets is still held,
+  or while a call on one of them is still reading. A span a batch hands out (`TryGetText`, `Raw`)
+  holds nothing: it is good while the batch or its reader can still be reached, which a `using`
+  around the reader sees to.
 - **Async, with cancellation.** `DelimitedReader.OpenAsync(stream, dialect, …)` awaits the
   header and `ReadAsync(cancellationToken)` awaits each refill (`Stream.ReadAsync`); the
   native fill between them is synchronous, and a reader of memory completes synchronously.

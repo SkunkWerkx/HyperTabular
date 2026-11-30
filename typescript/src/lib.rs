@@ -863,76 +863,67 @@ fn record<'env>(env: &'env Env, fields: &[(&CStr, sys::napi_value)]) -> Result<O
     }
 }
 
-/// The most elements `Array.of` is handed in one call: its arguments go on the engine's stack.
-const ARRAY_OF_MOST: usize = 4096;
+/// How many index names a thread keeps once it has made them, so that a column of a usual batch
+/// allocates none: 65,536 of them are about 2 MB.
+const INDEX_NAMES_KEPT: usize = 1 << 16;
 
-/// An array holding exactly these elements, defined rather than assigned, so a setter on
-/// `Object.prototype` or `Array.prototype` under an index neither runs nor keeps an element off
-/// the array. `Array.of` defines its elements and is one call for the lot; whatever it did not
-/// make (a list past what one call takes, or an `Array.of` that is no longer the engine's) is
-/// defined an element at a time. So is every element under the WebAssembly fallback, whose
-/// runtime assigns the arguments of a call out of the module into an array of its own.
+thread_local! {
+    /// The names of the first indexes this thread has defined an element under, in order.
+    static INDEX_NAMES: std::cell::RefCell<Vec<std::ffi::CString>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The property name of an array index.
+fn index_name(at: usize) -> std::ffi::CString {
+    std::ffi::CString::new(at.to_string()).unwrap_or_default()
+}
+
+/// An array holding exactly these elements, each defined under its index rather than assigned,
+/// so a setter on `Object.prototype` or `Array.prototype` under an index neither runs nor keeps
+/// an element off the array. Nothing of the page's is called to make it: `Array.of` defines its
+/// elements too, but it is a property anyone may replace, and what a replacement answers cannot
+/// be told from the engine's without reading every element back.
 fn array<'env>(env: &'env Env, items: &[sys::napi_value]) -> Result<Unknown<'env>> {
     let raw = env.raw();
     let ok = sys::Status::napi_ok;
-    let first = items.len().min(ARRAY_OF_MOST);
-    let mut list = std::ptr::null_mut();
-    // SAFETY: `env` is the live environment of the call in progress, every item a value made
-    // in it, and each handle is read only after the call that made it answered `napi_ok`.
-    unsafe {
-        let mut global = std::ptr::null_mut();
-        let mut constructor = std::ptr::null_mut();
-        let mut of = std::ptr::null_mut();
-        let mut kind = sys::ValueType::napi_undefined;
-        let mut is_array = false;
-        let mut length = 0;
-        let made = cfg!(not(target_family = "wasm"))
-            && sys::napi_get_global(raw, &mut global) == ok
-            && sys::napi_get_named_property(raw, global, c"Array".as_ptr(), &mut constructor) == ok
-            && sys::napi_get_named_property(raw, constructor, c"of".as_ptr(), &mut of) == ok
-            && sys::napi_typeof(raw, of, &mut kind) == ok
-            && kind == sys::ValueType::napi_function
-            && sys::napi_call_function(raw, constructor, of, first, items.as_ptr(), &mut list)
-                == ok
-            && sys::napi_is_array(raw, list, &mut is_array) == ok
-            && is_array
-            && sys::napi_get_array_length(raw, list, &mut length) == ok
-            && length as usize == first;
-        let defined = if made {
-            first
-        } else {
-            clear_pending_exception(env);
-            if sys::napi_create_array(raw, &mut list) != ok {
+    let own = |name: &std::ffi::CString, value: sys::napi_value| sys::napi_property_descriptor {
+        utf8name: name.as_ptr(),
+        name: std::ptr::null_mut(),
+        method: None,
+        getter: None,
+        setter: None,
+        value,
+        attributes: sys::PropertyAttributes::writable
+            | sys::PropertyAttributes::enumerable
+            | sys::PropertyAttributes::configurable,
+        data: std::ptr::null_mut(),
+    };
+    INDEX_NAMES.with_borrow_mut(|kept| {
+        let wanted = items.len().min(INDEX_NAMES_KEPT);
+        kept.extend((kept.len()..wanted).map(index_name));
+        let past: Vec<std::ffi::CString> = (wanted..items.len()).map(index_name).collect();
+        let properties: Vec<sys::napi_property_descriptor> = kept
+            .iter()
+            .take(wanted)
+            .chain(&past)
+            .zip(items)
+            .map(|(name, value)| own(name, *value))
+            .collect();
+        let mut list = std::ptr::null_mut();
+        // SAFETY: `env` is the live environment of the call in progress, every item a value
+        // made in it, each name outlives the call that reads it, and `list` is read only after
+        // the call that made it answered `napi_ok`. Defining a data property of a new array
+        // runs nothing of the page's, so nothing reaches the names while they are borrowed.
+        unsafe {
+            if sys::napi_create_array_with_length(raw, items.len(), &mut list) != ok {
                 return Err(napi::Error::from_reason("could not make an array"));
             }
-            0
-        };
-        if defined < items.len() {
-            let names: Vec<std::ffi::CString> = (defined..items.len())
-                .map(|at| std::ffi::CString::new(at.to_string()).unwrap_or_default())
-                .collect();
-            let properties: Vec<sys::napi_property_descriptor> = names
-                .iter()
-                .zip(&items[defined..])
-                .map(|(name, value)| sys::napi_property_descriptor {
-                    utf8name: name.as_ptr(),
-                    name: std::ptr::null_mut(),
-                    method: None,
-                    getter: None,
-                    setter: None,
-                    value: *value,
-                    attributes: sys::PropertyAttributes::writable
-                        | sys::PropertyAttributes::enumerable
-                        | sys::PropertyAttributes::configurable,
-                    data: std::ptr::null_mut(),
-                })
-                .collect();
             if sys::napi_define_properties(raw, list, properties.len(), properties.as_ptr()) != ok {
                 return Err(napi::Error::from_reason("could not fill an array"));
             }
+            Ok(Unknown::from_raw_unchecked(raw, list))
         }
-        Ok(Unknown::from_raw_unchecked(raw, list))
-    }
+    })
 }
 
 /// An array of these values, each as JavaScript holds it.

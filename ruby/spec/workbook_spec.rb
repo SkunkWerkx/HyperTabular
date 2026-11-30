@@ -240,9 +240,12 @@ RSpec.describe HyperTabular::Workbook do
   end
 
   it "raises TypeError for an IO whose read answers something that is not a String" do
-    io = Object.new
-    io.define_singleton_method(:read) { |*| 5 }
-    expect { described_class.new(io) }.to raise_error(TypeError, "the IO's read must return a String; got Integer")
+    [5, false].each do |answer|
+      io = Object.new
+      io.define_singleton_method(:read) { |*| answer }
+      expect { described_class.new(io) }
+        .to raise_error(TypeError, "the IO's read must return a String; got #{answer.class}")
+    end
   end
 
   it "reads two sheets at once, each with its own buffers, and batches that outlive them" do

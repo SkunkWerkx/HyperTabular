@@ -815,7 +815,8 @@ RSpec.describe HyperTabular do
 
     it "raises TypeError for an IO whose read answers something that is not a String, and reads no further" do
       headerless = HyperTabular::Dialect.new(separator: ",", has_header: false)
-      { read: 5, readpartial: :chunk }.each do |method, answer|
+      # false is not nil: it is no end of the IO, and nothing is read as one.
+      [[:read, 5], [:readpartial, :chunk], [:read, false], [:readpartial, false]].each do |method, answer|
         io = Object.new
         io.define_singleton_method(method) { |*| answer }
         message = "the IO's #{method} must return a String; got #{answer.class}"
