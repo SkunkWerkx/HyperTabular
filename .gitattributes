@@ -6,6 +6,11 @@
 # writes it produces. Binary extensions, the workbook fixtures' among them, are named below so
 # that no heuristic decides it.
 * text=auto eol=lf
+# The one exception: cmd.exe misses `goto` and `call :label` targets in a batch file with LF
+# endings, depending on where a label falls in its 512-byte reads. Gradle writes gradlew.bat
+# with CRLF for that reason, and the test holds these to CRLF as it holds the rest to LF.
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
 *.a     binary
 *.lib   binary
 *.dll   binary

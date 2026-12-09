@@ -6,7 +6,7 @@ plugins {
     `maven-publish`
     eclipse
     id("com.vanniktech.maven.publish") version "0.37.0"
-    id("com.diffplug.spotless") version "8.11.0"
+    id("com.diffplug.spotless") version "8.12.0"
 }
 
 // io.github.skunkwerkx — the SkunkWerkx org's Central Portal namespace, the one HyperCast
@@ -37,7 +37,7 @@ extra.set("jdkFloor", jdkFloor)
 spotless {
     java {
         target("src/**/*.java", "gradle/*.java", "aot-smoke-test/src/**/*.java", "benchmarks/src/**/*.java")
-        palantirJavaFormat("2.102.0")
+        palantirJavaFormat("2.103.0")
     }
 }
 

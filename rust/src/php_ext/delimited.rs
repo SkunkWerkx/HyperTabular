@@ -719,7 +719,7 @@ impl DelimitedReader {
 
     /// Every row the reader has left, a batch at a time, each a `Row` keyed by its place in the
     /// read: an iterator that reads as it goes, forward only.
-    pub fn rows(self_: &mut ZendClassObject<DelimitedReader>) -> PhpResult<IteratorObject> {
+    pub fn rows(self_: &ZendClassObject<DelimitedReader>) -> PhpResult<IteratorObject> {
         guard(|| RowIterator::over_reader(this_zval(self_)).map(|it| IteratorObject(Some(it))))
     }
 

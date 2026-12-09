@@ -1,6 +1,6 @@
 module github.com/SkunkWerkx/HyperTabular/go
 
-go 1.26
+go 1.26.0
 
 require (
 	github.com/SkunkWerkx/HyperCast/go v1.1.0
