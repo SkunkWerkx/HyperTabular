@@ -5,8 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ordo-one/benchmark",
       "state" : {
-        "revision" : "ca4a9d300fc15d38132853c2e30462337b33c43f",
-        "version" : "1.38.1"
+        "revision" : "9c90d82101e327894e21fdad6e1911882edd3b93",
+        "version" : "1.43.2"
       }
     },
     {
@@ -19,21 +19,12 @@
       }
     },
     {
-      "identity" : "hypercast",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/SkunkWerkx/HyperCast",
-      "state" : {
-        "revision" : "412d97393b42f9c0cb6e9fbbdc882bffd4b9226b",
-        "version" : "1.1.0"
-      }
-    },
-    {
       "identity" : "malloc-interposer",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ordo-one/malloc-interposer.git",
       "state" : {
-        "revision" : "977dc0639b742ecd05ac03fecc53664095821a5d",
-        "version" : "1.6.1"
+        "revision" : "e68877b6863d5f43a8e231b8d4c7a2ea43ef466d",
+        "version" : "1.6.2"
       }
     },
     {
@@ -68,8 +59,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-system.git",
       "state" : {
-        "revision" : "869129b7bf4ecc57b97d0193ad29690ca2134750",
-        "version" : "1.8.1"
+        "revision" : "640e5755b5826f4437eaeedd366fd776737db62c",
+        "version" : "1.9.0"
       }
     },
     {

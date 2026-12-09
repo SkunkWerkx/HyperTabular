@@ -783,17 +783,16 @@ impl Clone for Decoded {
 }
 
 /// A `$this` zval for a running method.
-pub(crate) fn this_zval<T: ext_php_rs::class::RegisteredClass>(
-    self_: &mut ZendClassObject<T>,
-) -> Zval {
+pub(crate) fn this_zval<T: ext_php_rs::class::RegisteredClass>(self_: &ZendClassObject<T>) -> Zval {
     let mut zv = Zval::new();
-    zv.set_object(&mut self_.std);
+    // Infallible: an object handle always converts, and the zval takes its own reference.
+    let _ = self_.set_zval(&mut zv, false);
     zv
 }
 
 /// The batch a zval holds.
 pub(crate) fn batch_core(batch: &Zval) -> Option<Rc<BatchCore>> {
-    <&Batch>::from_zval(batch).map(|batch| Rc::clone(&batch.core))
+    <ClassRef<'_, Batch>>::from_zval(batch).map(|batch| Rc::clone(&batch.core))
 }
 
 /// The rows one `DelimitedReader::read()` or `Sheet::read()` delivered, as typed columns: the
@@ -855,13 +854,12 @@ impl Batch {
 
     /// The batch's rows, in order, each a `Row` — keyed by its index — that answers as the batch
     /// does for that row.
-    pub fn get_iterator(self_: &mut ZendClassObject<Batch>) -> PhpResult<IteratorObject> {
+    pub fn get_iterator(self_: &ZendClassObject<Batch>) -> PhpResult<IteratorObject> {
         guard(|| {
             let core = self_
-                .obj
-                .as_ref()
+                .try_borrow()
                 .map(|batch| Rc::clone(&batch.core))
-                .ok_or_else(contract_violation)?;
+                .map_err(|_| contract_violation())?;
             let batch = this_zval(self_);
             RowIterator::over_batch(batch, core).map(|it| IteratorObject(Some(it)))
         })

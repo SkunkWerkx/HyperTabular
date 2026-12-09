@@ -255,12 +255,15 @@ ALLOWED_EXCEPTIONS = set()
 MODE = "${{ github.event_name == 'pull_request' && 'pr' || 'release' }}"
 # The Forge workflows with an attestation step (or a composite that attests) in their jobs;
 # ForgeInterfaceTests.test_attesting_set_is_current holds this to the checkout.
-ATTESTING = {'hyper-core.yml', 'hyper-build-static.yml', 'hyper-build-android.yml', 'hyper-build-wasm.yml',
+ATTESTING = {'hyper-core.yml', 'hyper-board.yml', 'hyper-build-static.yml', 'hyper-build-android.yml', 'hyper-build-wasm.yml',
              'hyper-build-wheels.yml', 'hyper-build-php-extension.yml', 'hyper-test-java.yml',
              'hyper-test-typescript.yml', 'hyper-test-ruby.yml',
              'hyper-pack-nuget.yml', 'hyper-pack-crate.yml', 'hyper-pack-maven.yml'}
 NO_MODE = {'hyper-core-checks.yml', 'hyper-core-proofs.yml', 'hyper-companions.yml', 'hyper-pack-nuget.yml', 'hyper-pack-crate.yml',
            'hyper-pack-maven.yml'}
+# A pull request's alone: off one, `board` (hyper-board.yml) runs the core and every binding, one job
+# per platform, and `board-php` PHP's builds.
+PR_ONLY = {'core', 'core-proofs'} | {f'test-{b}' for b in ('csharp', 'java', 'python', 'ruby', 'php', 'swift', 'typescript', 'r', 'go')}
 # The release tail of ci.yml, in dependency order (pr_board.py's TAIL): the Forge resolver, the
 # eight pack jobs, the inventory, CodeQL and B; gated on prepare-release.yml's master dispatch
 # with purpose=release (the default), so a purpose=board dispatch runs the board alone.
@@ -325,6 +328,7 @@ class CiTests(unittest.TestCase):
         # The Forge's php_floor_version default (8.2) serves the siblings; this repo says its own.
         m = re.search(r'^      php_floor_version: "(\d+\.\d+)"$', self.jobs['test-php'], re.M)
         self.assertIsNotNone(m)
+        self.assertIn(m.group(0) + '\n', self.jobs['board-php'])
         floor = m.group(1)
         self.assertEqual(floor, '8.3')
         for composer in (ROOT / 'composer.json', ROOT / 'php' / 'composer.json'):
@@ -371,7 +375,7 @@ class CiTests(unittest.TestCase):
 
     def test_nuget_package_job_proves_the_packed_layout(self):
         job = self.jobs['test-nuget-package']
-        self.assertEqual(self.needs(job), {'changes', 'companions', 'core', 'build-static'})
+        self.assertEqual(self.needs(job), {'changes', 'companions', 'board', 'build-static'})
         self.assertIn('    runs-on: ubuntu-26.04\n', header(job))
         self.assertEqual(self.gate(job), OFF_A_PULL_REQUEST)
         self.assertIn('setup-dotnet', job)
@@ -383,7 +387,7 @@ class CiTests(unittest.TestCase):
 
     def test_npm_package_job_proves_the_fallback_in_consumers(self):
         job = self.jobs['test-npm-package']
-        self.assertEqual(self.needs(job), {'changes', 'companions', 'core', 'build-wasm', 'test-typescript'},
+        self.assertEqual(self.needs(job), {'changes', 'companions', 'board', 'build-wasm'},
                          'node-<rid> comes from the TypeScript legs, node-wasm32-wasip1 from build-wasm')
         self.assertIn('    runs-on: ${{ matrix.os }}\n', header(job))
         self.assertIn('        os: [ubuntu-26.04, xcode-27, windows-2025-vs2026]\n', header(job))
@@ -753,7 +757,7 @@ class CiTests(unittest.TestCase):
         core = self.jobs['core']
         self.assertIn('uses: SkunkWerkx/.github/.github/workflows/hyper-core.yml@master', core)
         self.assertEqual(self.needs(core), {'changes', 'companions'})
-        self.assertEqual(self.gate(core), "needs.changes.outputs.docs_only != 'true'")
+        self.assertEqual(self.gate(core), "github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true'")
         self.assertEqual(with_block(core), {'mode', 'crate', 'project', 'lint', 'extra_features'})
         self.assertIn("      lint: ${{ github.event_name == 'pull_request' && needs.changes.outputs.lint_rust == 'true' }}\n", core)
         self.assertEqual(set(re.findall(r'^      ([a-z-]+): write$', header(core), re.M)), {'id-token', 'attestations'})
@@ -769,6 +773,32 @@ class CiTests(unittest.TestCase):
                                   self.jobs[f'test-{binding}'])
         self.assertNotIn('lint-go-full', self.jobs)
 
+    def test_the_board_is_one_forge_call_off_a_pull_request_with_every_callers_inputs(self):
+        board = self.jobs['board']
+        self.assertIn('uses: SkunkWerkx/.github/.github/workflows/hyper-board.yml@master', board)
+        self.assertEqual(self.needs(board), {'changes', 'companions', 'build-static'})
+        self.assertEqual(self.gate(board), "github.event_name != 'pull_request'")
+        self.assertEqual(set(re.findall(r'^      ([a-z-]+): write$', header(board), re.M)), {'id-token', 'attestations'})
+        self.assertIn('      linters: sweep\n', board)
+        # What a pull request's own job passes its workflow, the board passes hyper-board.yml: a
+        # value given to one and not the other would test two different builds.
+        for name in sorted(PR_ONLY - {'core-proofs'}):
+            for line in re.findall(r'^      ([\w-]+: .*)$', self.jobs[name].split('    with:\n')[1], re.M):
+                if line.split(':')[0] not in ('mode', 'lint', 'linters'):
+                    with self.subTest(job=name, line=line):
+                        self.assertIn(f'      {line}\n', self.jobs['board-php'] if name == 'test-php' else board)
+        self.assertIn('      native_wheels: false\n', self.jobs['build-wheels'])
+
+    def test_php_has_its_own_board_job_off_a_pull_request(self):
+        # Six builds on a platform would add a quarter of an hour to each of `board`'s legs, so
+        # PHP's platforms are a second call, of the workflow `test-php` runs one leg of.
+        php = self.jobs['board-php']
+        self.assertIn('uses: SkunkWerkx/.github/.github/workflows/hyper-build-php-extension.yml@master', php)
+        self.assertEqual(self.needs(php), {'changes', 'companions'})
+        self.assertEqual(self.gate(php), OFF_A_PULL_REQUEST)
+        self.assertNotIn('      lint:', php)
+        self.assertIn('      mode: ' + MODE + '\n', php)
+
     def test_every_test_caller_needs_the_core(self):
         extra = {'csharp': {'build-static'}, 'swift': {'build-static'}}
         workflow = {binding: f'hyper-test-{binding}.yml' for binding in BINDINGS}
@@ -779,7 +809,11 @@ class CiTests(unittest.TestCase):
                 core = set() if binding == 'go' else {'core'}
                 self.assertEqual(self.needs(test), {'changes', 'companions'} | core | extra.get(binding, set()))
                 gate = self.gate(test)
-                self.assertIn(f"({self.g(binding, 'core', 'ci')})", gate) if binding != 'go' else self.assertEqual(gate, self.g(binding, 'core', 'ci'))
+                self.assertIn(f"({self.g(binding, 'core', 'ci')})", gate)
+                if binding == 'go':
+                    self.assertEqual(gate, f"github.event_name == 'pull_request' && ({self.g(binding, 'core', 'ci')})")
+                # Every binding's own job is a pull request's; a board has `board` and `board-php`.
+                self.assertIn("github.event_name == 'pull_request' && ", gate)
                 if binding != 'go':
                     self.assertTrue(gate.startswith('${{ !cancelled() && '), gate)
                     self.assertIn("needs.core.result == 'success'", gate)
@@ -809,7 +843,7 @@ class CiTests(unittest.TestCase):
     def test_pack_c_runs_the_pack_alone_in_this_runs_mode(self):
         pack = self.jobs['pack-c']
         self.assertIn('uses: SkunkWerkx/.github/.github/workflows/hyper-test-c.yml@master', pack)
-        self.assertEqual(self.needs(pack), {'changes', 'companions', 'core', 'build-static', 'build-android'})
+        self.assertEqual(self.needs(pack), {'changes', 'companions', 'board', 'build-static', 'build-android'})
         self.assertEqual(self.gate(pack), OFF_A_PULL_REQUEST)
         self.assertEqual(re.findall(r'^      (smokes|lint): (\w+)$', pack, re.M), [('smokes', 'false'), ('lint', 'false')])
         self.assertIn('      mode: ' + MODE + '\n', pack)
@@ -823,9 +857,10 @@ class CiTests(unittest.TestCase):
         self.assertEqual(self.gate(android), OFF_A_PULL_REQUEST)
 
     def test_php_passes_only_its_floor(self):
-        php = self.jobs['test-php']
-        self.assertNotIn('pr_legs', php)
-        self.assertIn('      php_floor_version: "8.3"\n', php)
+        for name in ('test-php', 'board-php'):
+            php = self.jobs[name]
+            self.assertNotIn('pr_legs', php)
+            self.assertIn('      php_floor_version: "8.3"\n', php)
 
     def test_build_wasm_inputs_are_gated(self):
         wasm = self.jobs['build-wasm']
@@ -842,15 +877,15 @@ class CiTests(unittest.TestCase):
     def test_no_job_excludes_release_mode(self):
         for name, job in self.jobs.items():
             with self.subTest(job=name):
-                # core-proofs alone: off a pull request core-checks does the same.
-                if name != 'core-proofs':
+                # core-proofs: off a pull request core-checks does the same. core and the bindings: `board` does.
+                if name not in PR_ONLY:
                     self.assertNotIn("event_name == 'pull_request'", self.gate(job) or '')
 
     def test_the_tail_replaces_request_staging(self):
         self.assertNotIn('request-staging', self.jobs)
         self.assertFalse((WORKFLOWS / 'stage-native-binaries.yml').exists())
         # core-proofs is a pull request's alone; forge would skip on them.
-        board = set(self.jobs) - set(TAIL) - {'pr-board', 'core-proofs'}
+        board = set(self.jobs) - set(TAIL) - {'pr-board'} - PR_ONLY
         self.assertEqual(self.needs(self.jobs['forge']), board)
         for name in TAIL:
             with self.subTest(job=name):
@@ -1005,7 +1040,7 @@ class ForgeInterfaceTests(unittest.TestCase):
         called = set()
         for path in sorted(WORKFLOWS.glob('*.yml')):
             called |= {workflow for workflow, _ in FORGE_WORKFLOW.findall(path.read_text())}
-        composites = ('musl-native', 'ruby-magnus', 'ruby-magnus-musl', 'static-libs',
+        composites = ('php-ext-leg', 'musl-native', 'ruby-magnus', 'ruby-magnus-musl', 'static-libs',
                       'prepare-crate-package', 'prepare-maven-package')
         attesting = set()
         for workflow in called:

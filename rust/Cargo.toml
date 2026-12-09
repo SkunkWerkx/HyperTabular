@@ -42,7 +42,7 @@ hypercast = { version = "1.1.0", default-features = false }
 # which Tokio's readers meet through `tokio_util::compat` and every other runtime's directly.
 futures-io = { version = "0.3", default-features = false, features = ["std"], optional = true }
 # The PHP binding, a Zend extension (the `php` feature). Never part of the core.
-ext-php-rs = { version = "0.16", optional = true }
+ext-php-rs = { version = "0.17", optional = true }
 # Build-time check only, never shipped: see the `no-panic` feature.
 no-panic = { version = "0.1", optional = true }
 # The Python binding (src/python_ext.rs), linked into a CPython extension module.
@@ -60,7 +60,7 @@ rb-sys = { version = "0.9", optional = true }
 [build-dependencies]
 # The `php` feature's build script asks the PHP that ext-php-rs builds against whether it is
 # thread-safe, with ext-php-rs's own lookup (`PHP`, else `php` on PATH): build.rs has why.
-ext-php-rs-build = { version = "0.2.0", optional = true }
+ext-php-rs-build = { version = "0.2.2", optional = true }
 
 [features]
 # On by default for the crates.io consumer, the test suite and the benchmarks: the Rust
