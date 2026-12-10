@@ -40,8 +40,14 @@ function collect(): void {
     ;(vm.runInNewContext('gc') as () => void)()
   }
 }
-function settled(): number {
-  collect()
+// A collection and a turn of the event loop, more than once: Node 22 runs an addon's finalizers
+// after the collection that found its objects unreachable, not inside it, so what an earlier
+// test dropped (a workbook's bytes) was given back in the middle of the next one's readings.
+async function settled(): Promise<number> {
+  for (let turn = 0; turn < 3; turn++) {
+    collect()
+    await new Promise(setImmediate)
+  }
   return external()
 }
 
@@ -50,11 +56,13 @@ function value<T>(outcome: Outcome<T>): T {
   return outcome.value
 }
 
-test('a reader tells the collector what it holds and takes it back at close', { skip }, () => {
+test('a reader tells the collector what it holds and takes it back at close', {
+  skip,
+}, async () => {
   // One record of 4 MiB in a column the plan does not read, so the batch's own copy is small.
   const text = `a,b\n${'y'.repeat(4 * MIB)},1\nz,2\n`
   const plan = [Column.i32(1)]
-  const before = settled()
+  const before = await settled()
   const reader = value(DelimitedReader.fromBytes(text, null, plan, { bufferBytes: MIB }))
   // The input (a copy the reader reads from) and the buffer it is read through.
   const opened = external() - before
@@ -79,7 +87,7 @@ test('a reader tells the collector what it holds and takes it back at close', { 
 test('a reader dropped open gives it back when it is finalized, and a closed one nothing more', {
   skip: skip || (!takesBack && 'JavaScriptCore takes nothing back'),
 }, async () => {
-  const before = settled()
+  const before = await settled()
   // In a function of their own, so that nothing here still holds them.
   ;(() => {
     const options = { bufferBytes: 4 * MIB }
@@ -105,8 +113,8 @@ test('a reader dropped open gives it back when it is finalized, and a closed one
   assert.ok(Math.abs(left) < MIB / 2, `${left} bytes are told after both were finalized`)
 })
 
-test('binding a plan tells the collector its arrays', { skip }, () => {
-  const before = settled()
+test('binding a plan tells the collector its arrays', { skip }, async () => {
+  const before = await settled()
   const reader = value(DelimitedReader.fromBytes('a,b\n1,2\n', null, null, { batchRows: 100_000 }))
   const unbound = external() - before
   assert.deepEqual(reader.bind([Column.i64(0), Column.i64(1)]), { ok: true, value: null })
@@ -117,10 +125,10 @@ test('binding a plan tells the collector its arrays', { skip }, () => {
   if (takesBack) assert.ok(Math.abs(external() - before) < MIB / 2)
 })
 
-test('a sheet tells the collector what it holds and takes it back at close', { skip }, () => {
+test('a sheet tells the collector what it holds and takes it back at close', { skip }, async () => {
   const bytes = fs.readFileSync(path.resolve(__dirname, '../../corpus/workbook/basic.xlsx'))
   const book = value(Workbook.fromBytes(bytes))
-  const before = settled()
+  const before = await settled()
   const sheet = value(book.sheet(0, { batchRows: 100_000 }, [Column.text(0), Column.text(1)]))
   const opened = external() - before
   assert.ok(opened >= 2 * 100_000 * 20, `the sheet told ${opened} bytes`)
@@ -130,11 +138,11 @@ test('a sheet tells the collector what it holds and takes it back at close', { s
   if (takesBack) assert.ok(Math.abs(closed) < MIB / 2, `after close ${closed} bytes are still told`)
 })
 
-test('a workbook tells the collector its bytes', { skip }, () => {
+test('a workbook tells the collector its bytes', { skip }, async () => {
   // A file that is no workbook is refused and tells nothing; one that is tells its bytes, held
   // until the workbook and its sheets are collected.
   const bytes = fs.readFileSync(path.resolve(__dirname, '../../corpus/workbook/basic.xlsx'))
-  const before = settled()
+  const before = await settled()
   const refused = Workbook.fromBytes(new Uint8Array(8))
   assert.ok(!refused.ok)
   assert.ok(Math.abs(external() - before) < 1024)
