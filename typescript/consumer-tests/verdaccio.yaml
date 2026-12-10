@@ -1,9 +1,10 @@
 # The local registry run.sh serves the packed tarballs from. @skunkwerkx/hypertabular* is local
 # only (no uplink, so nothing published to npmjs can leak into a scenario); the peer,
 # @skunkwerkx/hypercast*, and everything else proxy to npmjs, which is how the peer, the WASI
-# package's runtime dependencies and the consumer's own tools resolve (run.sh can publish the
-# peer's tarballs here too, before its version is on npmjs). run.sh passes --listen, and the
-# storage lives under work/.
+# package's runtime dependencies and the consumer's own tools resolve. With HYPERCAST_TARBALLS
+# run.sh publishes the peer's tarballs here instead and takes the peer's `proxy` line out of
+# the copy it starts the registry with, so keep that line the block's own. run.sh passes
+# --listen, and the storage lives under work/.
 storage: ./work/storage
 uplinks:
   npmjs:

@@ -49,9 +49,10 @@
 # Containers reach the registry over --network host at 127.0.0.1 on Linux; on Docker Desktop
 # set REGISTRY_HOST=host.docker.internal (Verdaccio listens on 0.0.0.0 either way).
 # FLOOR_IMAGE overrides the exact-floor image (the negative control uses node:22.13.0-alpine).
-# The peer, @skunkwerkx/hypercast, comes from npmjs through the registry's uplink; before the
-# version the package names is published there, HYPERCAST_TARBALLS names a directory of its
-# packed tarballs (npm_package.py's output for HyperCast), published into the local registry.
+# The peer, @skunkwerkx/hypercast, comes from npmjs through the registry's uplink, unless
+# HYPERCAST_TARBALLS names a directory of its packed tarballs (npm_package.py's output for
+# HyperCast): those are published into the local registry and the peer's uplink is cut, so a
+# scenario installs that set even when npmjs has the same version.
 set -euo pipefail
 
 # The npm the mac-lockfile scenario reproduces npm/cli#4828 with: the one Node 22.14.0, the
@@ -109,7 +110,20 @@ registry="http://127.0.0.1:$registry_port"
 container_registry="http://${REGISTRY_HOST:-127.0.0.1}:$registry_port"
 if [ -z "${REGISTRY_HOST:-}" ]; then docker_net=(--network host); else docker_net=(); fi
 
-node node_modules/verdaccio/bin/verdaccio --config verdaccio.yaml --listen "0.0.0.0:$registry_port" \
+# The registry's config is verdaccio.yaml, moved into work/ (so its ./work/ paths lose the
+# prefix). With HYPERCAST_TARBALLS the peer loses its uplink as well: Verdaccio refuses to
+# publish a version the uplink already has, and the pinned set is the one a scenario must
+# install, whether or not npmjs has a package of the same version.
+awk -v pinned="${HYPERCAST_TARBALLS:+1}" '
+  /^  [^ ]/ { peer = index($0, "@skunkwerkx/hypercast*") > 0 }
+  pinned && peer && /^    proxy: / { next }
+  { gsub(/\.\/work\//, "./"); print }
+' verdaccio.yaml > work/verdaccio.yaml
+if [ -n "${HYPERCAST_TARBALLS:-}" ]; then
+  [ "$(grep -c '^    proxy: ' verdaccio.yaml)" -eq $(( $(grep -c '^    proxy: ' work/verdaccio.yaml) + 1 )) ] \
+    || { echo "verdaccio.yaml: the peer's uplink was not found to remove"; exit 1; }
+fi
+node node_modules/verdaccio/bin/verdaccio --config work/verdaccio.yaml --listen "0.0.0.0:$registry_port" \
   > work/verdaccio.log 2>&1 &
 registry_pid=$!
 cleanup() { kill "$registry_pid" 2>/dev/null || true; }

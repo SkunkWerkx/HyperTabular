@@ -10,9 +10,9 @@ runs each scenario in a fresh directory under `work/<scenario>/` with its own `p
 exactly as it would against npmjs. Nothing here reaches npmjs for the packages under test:
 `@skunkwerkx/hypertabular*` has no uplink in `verdaccio.yaml`. The peer,
 `@skunkwerkx/hypercast*`, and everything else (the WASI package's runtime, the bundlers'
-dependencies) proxy through; until the HyperCast version the package names is on npmjs,
-`HYPERCAST_TARBALLS=<dir>` publishes HyperCast's own packed tarballs into the local registry
-first. `smoke.cjs` is the consumer: it requires `@skunkwerkx/hypertabular`, prints
+dependencies) proxy through. `HYPERCAST_TARBALLS=<dir>` publishes HyperCast's own packed
+tarballs into the local registry instead and cuts the peer's uplink, so the scenarios install
+that set whether or not npmjs has the same version. `smoke.cjs` is the consumer: it requires `@skunkwerkx/hypertabular`, prints
 `available=<bool> target=<native|wasm32-wasip1|none>`, reads the `u64` maximum and a cell that
 fails its door (its span in the raw bytes, and the peer's own door agreeing), a contract
 violation, one structural failure from `delimited.json` and one sheet from `workbook.json`
